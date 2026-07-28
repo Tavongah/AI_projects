@@ -3,7 +3,8 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "start": "node api/reply.js"
+    "start": "node api/reply.js",
+    "dev": "node dev-server.js"
   },
   "dependencies": {
     "openai": "4.0.0"
