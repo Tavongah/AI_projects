@@ -1,7 +1,14 @@
 import { NotificationChannel, NotificationStatus, Prisma } from "@prisma/client";
 import { brandSanitizeText } from "@gigflow/shared";
 import { prisma } from "../../config/prisma.js";
-import type { NotificationPayload } from "../realtime/realtime.service.js";
+
+export type NotificationPayload = {
+  type: string;
+  title: string;
+  body: string;
+  businessId?: string | null;
+  bookingId?: string | null;
+};
 
 const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";
 const EXPO_TOKEN_PREFIX = "ExponentPushToken[";
@@ -86,7 +93,8 @@ export async function sendPushToUser(userId: string, payload: NotificationPayloa
       body,
       data: {
         type: payload.type,
-        gigId: payload.gigId ?? null
+        bookingId: payload.bookingId ?? null,
+        businessId: payload.businessId ?? null
       },
       channelId: "duts-default"
     }));
@@ -120,14 +128,16 @@ export async function sendPushToUser(userId: string, payload: NotificationPayloa
     await prisma.notification.create({
       data: {
         userId,
-        gigId: payload.gigId,
+        businessId: payload.businessId ?? null,
+        bookingId: payload.bookingId ?? null,
         channel: NotificationChannel.PUSH,
         status: response.ok ? NotificationStatus.SENT : NotificationStatus.FAILED,
         title,
         body,
         payload: {
           type: payload.type,
-          gigId: payload.gigId ?? null
+          bookingId: payload.bookingId ?? null,
+          businessId: payload.businessId ?? null
         } as Prisma.InputJsonValue
       }
     });

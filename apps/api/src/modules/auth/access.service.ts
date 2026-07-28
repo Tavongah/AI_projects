@@ -1,5 +1,5 @@
 import { createHash, randomInt } from "node:crypto";
-import { AccountStatus, AuthProvider, UserRole, type User } from "@prisma/client";
+import { AccountStatus, AuthProvider, type User } from "@prisma/client";
 import { AppError } from "../../lib/errors.js";
 
 export function normalizePhoneNumber(phone: string): string {
@@ -10,64 +10,15 @@ export function normalizePhoneNumber(phone: string): string {
   return digits.startsWith("+") ? digits : `+${digits}`;
 }
 
-/** MVP access gate: email verification + profile photo. */
-export function assertClientCanPostGigs(
-  user: Pick<User, "emailVerified" | "avatarUrl">
+/** Asserts the account is in a usable state (not suspended or pending). */
+export function assertActiveAccount(
+  user: Pick<User, "accountStatus">
 ): void {
-  if (!user.emailVerified) {
-    throw new AppError("EMAIL_NOT_VERIFIED", 403, "EMAIL_NOT_VERIFIED", {
-      email: "Verify your email before posting gigs."
+  if (user.accountStatus === AccountStatus.SUSPENDED) {
+    throw new AppError("ACCOUNT_SUSPENDED", 403, "ACCOUNT_SUSPENDED", {
+      status: "Your account has been suspended. Contact support."
     });
   }
-  if (!user.avatarUrl) {
-    throw new AppError("PROFILE_PHOTO_REQUIRED", 403, "PROFILE_PHOTO_REQUIRED", {
-      avatarUrl: "Upload a profile photo before posting gigs."
-    });
-  }
-}
-
-export function assertWorkerCanGoOnline(
-  user: Pick<User, "emailVerified" | "profileCompleted" | "accountStatus" | "roles" | "avatarUrl">
-): void {
-  if (!user.roles.includes(UserRole.WORKER)) {
-    throw new AppError("FORBIDDEN", 403, "FORBIDDEN", { role: "Worker account required." });
-  }
-  if (!user.emailVerified) {
-    throw new AppError("EMAIL_NOT_VERIFIED", 403, "EMAIL_NOT_VERIFIED", {
-      email: "Verify your email before going online."
-    });
-  }
-  if (!user.avatarUrl) {
-    throw new AppError("PROFILE_PHOTO_REQUIRED", 403, "PROFILE_PHOTO_REQUIRED", {
-      avatarUrl: "Upload a profile photo before going online."
-    });
-  }
-  if (!user.profileCompleted) {
-    throw new AppError("PROFILE_INCOMPLETE", 403, "PROFILE_INCOMPLETE", {
-      profile: "Complete your worker profile before going online."
-    });
-  }
-  if (user.accountStatus === AccountStatus.PENDING_APPROVAL) {
-    throw new AppError("WORKER_PENDING_APPROVAL", 403, "WORKER_PENDING_APPROVAL", {
-      status: "Your worker application is still under review."
-    });
-  }
-  if (user.accountStatus === AccountStatus.REJECTED) {
-    throw new AppError("WORKER_REJECTED", 403, "WORKER_REJECTED", {
-      status: "Your worker application was not approved."
-    });
-  }
-  if (user.accountStatus !== AccountStatus.APPROVED) {
-    throw new AppError("WORKER_NOT_APPROVED", 403, "WORKER_NOT_APPROVED", {
-      status: "Admin approval is required before going online."
-    });
-  }
-}
-
-export function assertWorkerCanAcceptGigs(
-  user: Pick<User, "emailVerified" | "profileCompleted" | "accountStatus" | "roles" | "avatarUrl">
-): void {
-  assertWorkerCanGoOnline(user);
 }
 
 export function hashOtpCode(code: string): string {

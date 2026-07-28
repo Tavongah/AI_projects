@@ -21,7 +21,7 @@ function hashEmailToken(token: string): string {
 }
 
 function appBaseUrl(): string {
-  return (env.MOBILE_PUBLIC_URL ?? "http://localhost:8081").replace(/\/$/, "");
+  return (env.WEB_PUBLIC_URL ?? "http://localhost:5173").replace(/\/$/, "");
 }
 
 function apiBaseUrl(): string {

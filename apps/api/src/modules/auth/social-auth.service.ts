@@ -23,13 +23,12 @@ export async function loginWithSocialProvider(input: SocialLoginInput) {
   }
 
   const hasProviderEmail = Boolean(decoded.email);
-  const email = decoded.email?.toLowerCase() ?? `${decoded.uid}@apple.private.gigflow.local`;
+  const email = decoded.email?.toLowerCase() ?? `${decoded.uid}@apple.private.duts.local`;
   const fullName = decoded.name?.trim() || (hasProviderEmail ? email.split("@")[0] : "DUTS User");
   const emailVerified = hasProviderEmail ? Boolean(decoded.email_verified) : false;
   const authProvider = mapAuthProvider(input.provider);
-  const intendedRole = input.intendedRole === "WORKER" ? UserRole.WORKER : UserRole.CLIENT;
-  const accountStatus =
-    intendedRole === UserRole.WORKER ? AccountStatus.PENDING_APPROVAL : AccountStatus.ACTIVE;
+  const intendedRole =
+    input.intendedRole === "BUSINESS_CLIENT" ? UserRole.BUSINESS_CLIENT : UserRole.BUSINESS_OWNER;
 
   let user = await prisma.user.findFirst({
     where: {
@@ -60,27 +59,11 @@ export async function loginWithSocialProvider(input: SocialLoginInput) {
         avatarUrl: decoded.picture ?? null,
         roles: [intendedRole],
         defaultRole: intendedRole,
-        accountStatus,
+        accountStatus: AccountStatus.ACTIVE,
         emailVerified,
         phoneVerified: false,
         profileCompleted: false,
-        isVerified: emailVerified,
-        ...(intendedRole === UserRole.WORKER
-          ? {
-              workerProfile: {
-                create: {
-                  bio: "New worker on DUTS — profile pending completion.",
-                  city: "Pending",
-                  serviceArea: "Pending",
-                  workExperience: "Pending",
-                  platformRulesAgreed: true,
-                  backgroundCheckConsent: true,
-                  governmentIdAcknowledged: true,
-                  proofOfAddressAcknowledged: true
-                }
-              }
-            }
-          : {})
+        isVerified: emailVerified
       },
       include: userInclude
     });
@@ -110,7 +93,7 @@ export async function loginWithSocialProvider(input: SocialLoginInput) {
 }
 
 function isApplePlaceholderEmail(email: string): boolean {
-  return email.endsWith("@apple.private.gigflow.local");
+  return email.endsWith("@apple.private.duts.local");
 }
 
 export async function completeUserProfile(userId: string, input: CompleteProfileInput) {
@@ -148,7 +131,11 @@ export async function completeUserProfile(userId: string, input: CompleteProfile
     });
   }
 
-  const role = input.defaultRole === "WORKER" ? UserRole.WORKER : UserRole.CLIENT;
+  const role =
+    input.defaultRole === "BUSINESS_CLIENT"
+      ? UserRole.BUSINESS_CLIENT
+      : UserRole.BUSINESS_OWNER;
+
   const user = await prisma.user.update({
     where: { id: userId },
     data: {
@@ -160,7 +147,7 @@ export async function completeUserProfile(userId: string, input: CompleteProfile
       roles: { set: [role] },
       avatarUrl: input.avatarUrl ?? undefined,
       profileCompleted: true,
-      accountStatus: role === UserRole.WORKER ? AccountStatus.PENDING_APPROVAL : AccountStatus.ACTIVE,
+      accountStatus: AccountStatus.ACTIVE,
       ...(input.location
         ? {
             formattedAddress: input.location.formattedAddress,

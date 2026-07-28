@@ -6,7 +6,7 @@
 /** Basis points: 635 = 6.35% (Connecticut state sales tax). */
 export const CT_SALES_TAX_RATE_BPS = 635;
 
-/** Regions (US state codes) where marketplace service charges are taxable for MVP. */
+/** Regions (US state codes) where platform service charges are taxable for MVP. */
 const TAXABLE_US_REGIONS: Record<string, number> = {
   CT: CT_SALES_TAX_RATE_BPS
 };

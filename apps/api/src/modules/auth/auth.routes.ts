@@ -11,7 +11,6 @@ import {
   getAuthenticatedUser,
   login,
   registerCustomer,
-  registerWorker,
   requestPasswordReset,
   resetPassword,
   updateAuthenticatedProfile,
@@ -39,8 +38,7 @@ import {
   phoneOtpRequestSchema,
   phoneOtpVerifySchema,
   resetPasswordSchema,
-  socialLoginSchema,
-  workerRegisterSchema
+  socialLoginSchema
 } from "@gigflow/shared";
 
 export const authRouter = Router();
@@ -59,7 +57,7 @@ authRouter.get("/verify-email", async (req, res, next) => {
   try {
     const token = typeof req.query.token === "string" ? req.query.token : "";
     await verifyEmailToken(token);
-    const target = `${env.MOBILE_PUBLIC_URL}/?emailVerified=1`;
+    const target = `${env.WEB_PUBLIC_URL}/?emailVerified=1`;
     res.redirect(target);
   } catch (error) {
     next(error);
@@ -87,9 +85,9 @@ authRouter.post("/register/customer", validateBody(customerRegisterSchema), asyn
   }
 });
 
-authRouter.post("/register/worker", validateBody(workerRegisterSchema), async (req, res, next) => {
+authRouter.post("/register/owner", validateBody(customerRegisterSchema), async (req, res, next) => {
   try {
-    const session = await registerWorker(req.body);
+    const session = await registerCustomer(req.body);
     res.status(201).json(session);
   } catch (error) {
     next(error);
@@ -135,7 +133,7 @@ authRouter.post("/reset-password", validateBody(resetPasswordSchema), async (req
 const devSessionSchema = z.object({
   email: z.string().email(),
   fullName: z.string().min(2).max(100),
-  role: z.nativeEnum(UserRole).default(UserRole.CLIENT)
+  role: z.nativeEnum(UserRole).default(UserRole.BUSINESS_OWNER)
 });
 
 authRouter.post("/session", validateBody(devSessionSchema), async (req, res, next) => {

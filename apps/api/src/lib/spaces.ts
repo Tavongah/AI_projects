@@ -9,15 +9,15 @@ import { env, isSpacesConfigured } from "../config/env.js";
 import { AppError } from "./errors.js";
 
 export type UploadPurpose =
-  | "worker-profile"
+  | "profile-photo"
   | "customer-photo"
-  | "gig-image"
+  | "business-media"
   | "verification-document";
 
 const PURPOSE_PREFIX: Record<UploadPurpose, string> = {
-  "worker-profile": "profiles/workers",
+  "profile-photo": "profiles/users",
   "customer-photo": "profiles/customers",
-  "gig-image": "gigs",
+  "business-media": "business/media",
   "verification-document": "verification"
 };
 

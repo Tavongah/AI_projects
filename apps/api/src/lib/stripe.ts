@@ -100,7 +100,7 @@ export function toFriendlyPaymentStartError(error: unknown): AppError {
 
   if (/amount.*at least|amount must be|must be at least 50/i.test(safe)) {
     return new AppError(
-      "This booking amount is too low to authorize. Please update the gig and try again.",
+      "This booking amount is too low to process. Please review the amount and try again.",
       400,
       "INVALID_PAYMENT_AMOUNT"
     );

@@ -6,23 +6,19 @@ import {
   forgotPasswordSchema,
   loginSchema,
   resetPasswordSchema,
-  workerRegisterSchema,
   type CustomerRegisterInput,
-  type LoginInput,
-  type WorkerRegisterInput
+  type LoginInput
 } from "@gigflow/shared";
 import { prisma } from "../../config/prisma.js";
 import { env } from "../../config/env.js";
 import { AppError } from "../../lib/errors.js";
 import { createResetToken, hashPassword, hashResetToken, verifyPassword } from "../../lib/password.js";
 import { buildSimpleEmail, sendTransactionalEmail } from "../../lib/email.js";
-import { isSpacesConfigured, uploadPrivateObject, uploadPublicObject, createUploadSignedUrl, assertObjectKeyOwnedByUser, publicUrlForObjectKey } from "../../lib/spaces.js";
+import { isSpacesConfigured, uploadPublicObject, createUploadSignedUrl, assertObjectKeyOwnedByUser, publicUrlForObjectKey } from "../../lib/spaces.js";
 import { normalizePhoneNumber } from "./access.service.js";
 import { passwordResetAppUrl, sendEmailVerification } from "./verification.service.js";
 
-export const userInclude = {
-  workerProfile: { include: { serviceCategories: true } }
-} as const;
+export const userInclude = {} as const;
 
 export function issueToken(user: {
   id: string;
@@ -76,8 +72,8 @@ export async function registerCustomer(input: CustomerRegisterInput) {
       phoneNumber: parsed.phoneNumber ? normalizePhoneNumber(parsed.phoneNumber) : null,
       passwordHash,
       authProvider: AuthProvider.EMAIL,
-      roles: [UserRole.CLIENT],
-      defaultRole: UserRole.CLIENT,
+      roles: [UserRole.BUSINESS_OWNER],
+      defaultRole: UserRole.BUSINESS_OWNER,
       accountStatus: AccountStatus.ACTIVE,
       emailVerified: false,
       phoneVerified: false,
@@ -98,152 +94,6 @@ export async function registerCustomer(input: CustomerRegisterInput) {
   }
   const token = issueToken(user);
   return { token, user: sanitizeUser(user) };
-}
-
-export async function registerWorker(input: WorkerRegisterInput) {
-  const parsed = workerRegisterSchema.parse(input);
-  const email = parsed.email.toLowerCase();
-
-  await assertEmailAvailable(email);
-  if (parsed.phoneNumber) {
-    await assertPhoneAvailable(parsed.phoneNumber);
-  }
-
-  const profilePhoto = parseAvatarDataUrl(parsed.profilePhotoDataUrl);
-  const idFront = parseAvatarDataUrl(parsed.governmentIdFrontDataUrl);
-  const idBack = parsed.governmentIdBackDataUrl
-    ? parseAvatarDataUrl(parsed.governmentIdBackDataUrl)
-    : null;
-
-  const passwordHash = await hashPassword(parsed.password);
-  const user = await prisma.user.create({
-    data: {
-      email,
-      fullName: parsed.fullName.trim(),
-      phoneNumber: parsed.phoneNumber ? normalizePhoneNumber(parsed.phoneNumber) : null,
-      passwordHash,
-      authProvider: AuthProvider.EMAIL,
-      roles: [UserRole.WORKER],
-      defaultRole: UserRole.WORKER,
-      accountStatus: AccountStatus.PENDING_APPROVAL,
-      emailVerified: false,
-      phoneVerified: false,
-      profileCompleted: true,
-      isVerified: false,
-      city: parsed.city.trim(),
-      region: parsed.serviceArea.trim(),
-      workerProfile: {
-        create: {
-          bio: parsed.bio.trim(),
-          city: parsed.city.trim(),
-          serviceArea: parsed.serviceArea.trim(),
-          workExperience: parsed.workExperience.trim(),
-          travelDistanceMiles: parsed.travelDistanceMiles,
-          hourlyRateCents: parsed.hourlyRateCents,
-          minJobAmountCents: parsed.minJobAmountCents,
-          hasVehicle: parsed.hasVehicle,
-          backgroundCheckConsent: parsed.backgroundCheckConsent,
-          governmentIdAcknowledged: parsed.governmentIdAcknowledged,
-          proofOfAddressAcknowledged: parsed.proofOfAddressAcknowledged,
-          platformRulesAgreed: parsed.platformRulesAgreed,
-          governmentIdType: parsed.governmentIdType,
-          identityVerificationStatus: "PENDING",
-          serviceCategories: {
-            connect: parsed.serviceCategoryIds.map((id) => ({ id }))
-          }
-        }
-      }
-    },
-    include: userInclude
-  });
-
-  try {
-    const avatarExt =
-      profilePhoto.contentType === "image/png"
-        ? "png"
-        : profilePhoto.contentType === "image/webp"
-          ? "webp"
-          : "jpg";
-    let avatarUrl: string;
-    if (isSpacesConfigured()) {
-      const uploaded = await uploadPublicObject({
-        purpose: "worker-profile",
-        userId: user.id,
-        fileName: `avatar.${avatarExt}`,
-        contentType: profilePhoto.contentType,
-        body: profilePhoto.buffer
-      });
-      avatarUrl = uploaded.publicUrl;
-    } else {
-      avatarUrl = `data:${profilePhoto.contentType};base64,${profilePhoto.buffer.toString("base64")}`;
-    }
-
-    let frontKey: string;
-    let backKey: string | null = null;
-    if (isSpacesConfigured()) {
-      const front = await uploadPrivateObject({
-        purpose: "verification-document",
-        userId: user.id,
-        fileName: `id-front.${avatarExt}`,
-        contentType: idFront.contentType,
-        body: idFront.buffer
-      });
-      frontKey = front.objectKey;
-      if (idBack) {
-        const back = await uploadPrivateObject({
-          purpose: "verification-document",
-          userId: user.id,
-          fileName: "id-back.jpg",
-          contentType: idBack.contentType,
-          body: idBack.buffer
-        });
-        backKey = back.objectKey;
-      }
-    } else {
-      // Dev fallback — store opaque keys pointing at data URLs is unsafe for production;
-      // keep private-looking keys and skip public exposure.
-      frontKey = `local-verification/${user.id}/id-front`;
-      backKey = idBack ? `local-verification/${user.id}/id-back` : null;
-      console.warn("[identity] Spaces not configured — identity keys stored as local placeholders.");
-    }
-
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { avatarUrl }
-    });
-    await prisma.workerProfile.update({
-      where: { userId: user.id },
-      data: {
-        governmentIdFrontKey: frontKey,
-        governmentIdBackKey: backKey,
-        identityDocumentsUploadedAt: new Date(),
-        identityVerificationStatus: "PENDING"
-      }
-    });
-  } catch (error) {
-    await prisma.user.delete({ where: { id: user.id } }).catch(() => undefined);
-    throw new AppError("UPLOAD_FAILED", 400, "UPLOAD_FAILED", {
-      profilePhotoDataUrl:
-        error instanceof Error ? error.message : "Identity document upload failed. Try again."
-    });
-  }
-
-  const refreshed = await prisma.user.findUniqueOrThrow({
-    where: { id: user.id },
-    include: userInclude
-  });
-
-  try {
-    await sendEmailVerification(refreshed.id, refreshed.email);
-  } catch (error) {
-    console.error("[auth] verification_email_failed", {
-      userId: refreshed.id,
-      email: refreshed.email,
-      message: error instanceof Error ? error.message : String(error)
-    });
-  }
-  const token = issueToken(refreshed);
-  return { token, user: sanitizeUser(refreshed) };
 }
 
 export async function login(input: LoginInput) {
@@ -306,7 +156,7 @@ export async function requestPasswordReset(emailInput: string) {
       intro: "We received a request to reset your password. Use the button below to choose a new one.",
       actionLabel: "Reset password",
       actionUrl: resetUrl,
-      footer: "This link expires in 1 hour. If you didn’t request a reset, you can ignore this email."
+      footer: "This link expires in 1 hour. If you didn't request a reset, you can ignore this email."
     });
 
     try {
@@ -368,22 +218,19 @@ export async function createDevSession(input: {
   if (env.NODE_ENV === "production" && process.env.ALLOW_DEV_SESSION !== "true") {
     throw new AppError("FORBIDDEN", 403, "FORBIDDEN", { session: "Dev session disabled" });
   }
-  if (input.role === UserRole.ADMIN) {
+  if (input.role === UserRole.PLATFORM_ADMIN) {
     throw new AppError("FORBIDDEN", 403, "FORBIDDEN", { role: "Cannot self-assign admin" });
   }
 
-  const accountStatus =
-    input.role === UserRole.WORKER ? AccountStatus.APPROVED : AccountStatus.ACTIVE;
-
   const user = await prisma.user.upsert({
     where: { email: input.email.toLowerCase() },
-    update: { fullName: input.fullName, defaultRole: input.role, roles: { set: [input.role] }, accountStatus },
+    update: { fullName: input.fullName, defaultRole: input.role, roles: { set: [input.role] }, accountStatus: AccountStatus.ACTIVE },
     create: {
       email: input.email.toLowerCase(),
       fullName: input.fullName,
       defaultRole: input.role,
       roles: [input.role],
-      accountStatus,
+      accountStatus: AccountStatus.ACTIVE,
       emailVerified: true,
       phoneVerified: true,
       profileCompleted: true,
@@ -456,7 +303,7 @@ export async function updateUserAvatarFromDataUrl(userId: string, dataUrl: strin
     if (isSpacesConfigured()) {
       try {
         const uploaded = await uploadPublicObject({
-          purpose: "worker-profile",
+          purpose: "profile-photo",
           userId,
           fileName: `avatar.${extension}`,
           contentType,
@@ -501,14 +348,8 @@ export async function createAvatarUploadSession(userId: string) {
     });
   }
 
-  const user = await prisma.user.findUniqueOrThrow({
-    where: { id: userId },
-    select: { roles: true }
-  });
-  const purpose = user.roles.includes(UserRole.WORKER) ? "worker-profile" : "customer-photo";
-
   return createUploadSignedUrl({
-    purpose,
+    purpose: "profile-photo",
     userId,
     fileName: "avatar.jpg",
     contentType: "image/jpeg",
@@ -638,10 +479,6 @@ export async function deleteAuthenticatedAccount(userId: string) {
         latitude: null,
         longitude: null
       }
-    }),
-    prisma.workerProfile.updateMany({
-      where: { userId },
-      data: { availabilityStatus: "OFFLINE" }
     })
   ]);
 
