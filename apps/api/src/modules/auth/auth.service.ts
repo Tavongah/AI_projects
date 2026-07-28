@@ -1,0 +1,486 @@
+import jwt from "jsonwebtoken";
+import { AccountStatus, AuthProvider, UserRole } from "@prisma/client";
+import {
+  changePasswordSchema,
+  customerRegisterSchema,
+  forgotPasswordSchema,
+  loginSchema,
+  resetPasswordSchema,
+  type CustomerRegisterInput,
+  type LoginInput
+} from "@gigflow/shared";
+import { prisma } from "../../config/prisma.js";
+import { env } from "../../config/env.js";
+import { AppError } from "../../lib/errors.js";
+import { createResetToken, hashPassword, hashResetToken, verifyPassword } from "../../lib/password.js";
+import { buildSimpleEmail, sendTransactionalEmail } from "../../lib/email.js";
+import { isSpacesConfigured, uploadPublicObject, createUploadSignedUrl, assertObjectKeyOwnedByUser, publicUrlForObjectKey } from "../../lib/spaces.js";
+import { normalizePhoneNumber } from "./access.service.js";
+import { passwordResetAppUrl, sendEmailVerification } from "./verification.service.js";
+
+export const userInclude = {} as const;
+
+export function issueToken(user: {
+  id: string;
+  roles: UserRole[];
+  accountStatus: AccountStatus;
+  defaultRole: UserRole;
+}): string {
+  return jwt.sign(
+    { roles: user.roles, accountStatus: user.accountStatus, defaultRole: user.defaultRole },
+    env.JWT_SECRET,
+    { subject: user.id, expiresIn: "7d" }
+  );
+}
+
+export function sanitizeUser<T extends { passwordHash?: string | null }>(user: T) {
+  const { passwordHash: _removed, ...safe } = user;
+  return safe;
+}
+
+async function assertEmailAvailable(email: string): Promise<void> {
+  const existing = await prisma.user.findUnique({ where: { email } });
+  if (existing) {
+    throw new AppError("EMAIL_IN_USE", 409, "EMAIL_IN_USE", { email: "Email is already registered" });
+  }
+}
+
+async function assertPhoneAvailable(phoneNumber: string): Promise<void> {
+  const normalized = normalizePhoneNumber(phoneNumber);
+  const existing = await prisma.user.findFirst({ where: { phoneNumber: normalized } });
+  if (existing) {
+    throw new AppError("PHONE_IN_USE", 409, "PHONE_IN_USE", {
+      phoneNumber: "That phone number is already linked to another account."
+    });
+  }
+}
+
+export async function registerCustomer(input: CustomerRegisterInput) {
+  const parsed = customerRegisterSchema.parse(input);
+  const email = parsed.email.toLowerCase();
+
+  await assertEmailAvailable(email);
+  if (parsed.phoneNumber) {
+    await assertPhoneAvailable(parsed.phoneNumber);
+  }
+
+  const passwordHash = await hashPassword(parsed.password);
+  const user = await prisma.user.create({
+    data: {
+      email,
+      fullName: parsed.fullName.trim(),
+      phoneNumber: parsed.phoneNumber ? normalizePhoneNumber(parsed.phoneNumber) : null,
+      passwordHash,
+      authProvider: AuthProvider.EMAIL,
+      roles: [UserRole.BUSINESS_OWNER],
+      defaultRole: UserRole.BUSINESS_OWNER,
+      accountStatus: AccountStatus.ACTIVE,
+      emailVerified: false,
+      phoneVerified: false,
+      profileCompleted: true,
+      isVerified: false
+    },
+    include: userInclude
+  });
+
+  try {
+    await sendEmailVerification(user.id, user.email);
+  } catch (error) {
+    console.error("[auth] verification_email_failed", {
+      userId: user.id,
+      email: user.email,
+      message: error instanceof Error ? error.message : String(error)
+    });
+  }
+  const token = issueToken(user);
+  return { token, user: sanitizeUser(user) };
+}
+
+export async function login(input: LoginInput) {
+  const parsed = loginSchema.parse(input);
+  const email = parsed.email.toLowerCase();
+
+  const user = await prisma.user.findUnique({
+    where: { email },
+    include: userInclude
+  });
+
+  if (!user?.passwordHash) {
+    throw new AppError("INVALID_CREDENTIALS", 401, "INVALID_CREDENTIALS", {
+      email: "Invalid email or password"
+    });
+  }
+
+  if (user.authProvider !== AuthProvider.EMAIL) {
+    throw new AppError("USE_SOCIAL_LOGIN", 400, "USE_SOCIAL_LOGIN", {
+      email: `This account uses ${user.authProvider.toLowerCase()} sign-in.`
+    });
+  }
+
+  const valid = await verifyPassword(parsed.password, user.passwordHash);
+  if (!valid) {
+    throw new AppError("INVALID_CREDENTIALS", 401, "INVALID_CREDENTIALS", {
+      email: "Invalid email or password"
+    });
+  }
+
+  if (user.accountStatus === AccountStatus.SUSPENDED) {
+    throw new AppError("ACCOUNT_SUSPENDED", 403, "ACCOUNT_SUSPENDED", {
+      status: "Your account has been suspended. Contact support."
+    });
+  }
+
+  // Unverified users still get a session so they can resend verification from the app.
+  const token = issueToken(user);
+  return { token, user: sanitizeUser(user) };
+}
+
+export async function requestPasswordReset(emailInput: string) {
+  const { email } = forgotPasswordSchema.parse({ email: emailInput });
+  const normalized = email.toLowerCase();
+  const user = await prisma.user.findUnique({ where: { email: normalized } });
+
+  if (user && user.accountStatus !== AccountStatus.SUSPENDED && user.passwordHash) {
+    await prisma.passwordResetToken.deleteMany({ where: { userId: user.id, usedAt: null } });
+
+    const rawToken = createResetToken();
+    const tokenHash = hashResetToken(rawToken);
+    const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
+    await prisma.passwordResetToken.create({
+      data: { userId: user.id, tokenHash, expiresAt }
+    });
+
+    const resetUrl = passwordResetAppUrl(rawToken);
+    const content = buildSimpleEmail({
+      title: "Reset your DUTS password",
+      intro: "We received a request to reset your password. Use the button below to choose a new one.",
+      actionLabel: "Reset password",
+      actionUrl: resetUrl,
+      footer: "This link expires in 1 hour. If you didn't request a reset, you can ignore this email."
+    });
+
+    try {
+      await sendTransactionalEmail({
+        to: normalized,
+        subject: "Reset your DUTS password",
+        text: content.text,
+        html: content.html
+      });
+    } catch (error) {
+      console.error("[auth] password_reset_email_failed", {
+        email: normalized,
+        message: error instanceof Error ? error.message : String(error)
+      });
+      // Still return generic success to avoid email enumeration.
+    }
+  }
+
+  return { ok: true, message: "If that email exists, a reset link has been sent." };
+}
+
+export async function resetPassword(token: string, password: string, confirmPassword: string) {
+  const parsed = resetPasswordSchema.parse({ token, password, confirmPassword });
+  const tokenHash = hashResetToken(parsed.token);
+  const record = await prisma.passwordResetToken.findUnique({
+    where: { tokenHash },
+    include: { user: true }
+  });
+
+  if (!record || record.usedAt || record.expiresAt < new Date()) {
+    throw new AppError("INVALID_RESET_TOKEN", 400, "INVALID_RESET_TOKEN", {
+      token: "Reset link is invalid or expired"
+    });
+  }
+
+  const passwordHash = await hashPassword(parsed.password);
+  const [user] = await prisma.$transaction([
+    prisma.user.update({
+      where: { id: record.userId },
+      data: { passwordHash },
+      include: userInclude
+    }),
+    prisma.passwordResetToken.update({
+      where: { id: record.id },
+      data: { usedAt: new Date() }
+    })
+  ]);
+
+  const authToken = issueToken(user);
+  return { token: authToken, user: sanitizeUser(user) };
+}
+
+/** Dev-only legacy session bootstrap. Disabled when ALLOW_DEV_SESSION is not true. */
+export async function createDevSession(input: {
+  email: string;
+  fullName: string;
+  role: UserRole;
+}) {
+  if (env.NODE_ENV === "production" && process.env.ALLOW_DEV_SESSION !== "true") {
+    throw new AppError("FORBIDDEN", 403, "FORBIDDEN", { session: "Dev session disabled" });
+  }
+  if (input.role === UserRole.PLATFORM_ADMIN) {
+    throw new AppError("FORBIDDEN", 403, "FORBIDDEN", { role: "Cannot self-assign admin" });
+  }
+
+  const user = await prisma.user.upsert({
+    where: { email: input.email.toLowerCase() },
+    update: { fullName: input.fullName, defaultRole: input.role, roles: { set: [input.role] }, accountStatus: AccountStatus.ACTIVE },
+    create: {
+      email: input.email.toLowerCase(),
+      fullName: input.fullName,
+      defaultRole: input.role,
+      roles: [input.role],
+      accountStatus: AccountStatus.ACTIVE,
+      emailVerified: true,
+      phoneVerified: true,
+      profileCompleted: true,
+      isVerified: true
+    },
+    include: userInclude
+  });
+
+  const token = issueToken(user);
+  return { token, user: sanitizeUser(user) };
+}
+
+export async function getAuthenticatedUser(userId: string) {
+  const user = await prisma.user.findUniqueOrThrow({
+    where: { id: userId },
+    include: userInclude
+  });
+  return sanitizeUser(user);
+}
+
+export async function getCurrentUser(userId: string) {
+  return getAuthenticatedUser(userId);
+}
+
+const MAX_AVATAR_DATA_URL_CHARS = 1_200_000;
+const MAX_AVATAR_BYTES = 900_000;
+
+function parseAvatarDataUrl(dataUrl: string): { contentType: string; buffer: Buffer } {
+  const match = /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=]+)$/i.exec(dataUrl.trim());
+  if (!match) {
+    throw new AppError("VALIDATION_ERROR", 400, "INVALID_AVATAR", {
+      avatarUrl: "Upload a JPEG, PNG, or WebP photo."
+    });
+  }
+
+  const contentType = match[1]!.toLowerCase() === "image/jpg" ? "image/jpeg" : match[1]!.toLowerCase();
+  const buffer = Buffer.from(match[2]!, "base64");
+  if (buffer.byteLength === 0) {
+    throw new AppError("VALIDATION_ERROR", 400, "INVALID_AVATAR", {
+      avatarUrl: "That image looks corrupted. Try another photo."
+    });
+  }
+  if (buffer.byteLength > MAX_AVATAR_BYTES) {
+    throw new AppError("VALIDATION_ERROR", 400, "INVALID_AVATAR", {
+      avatarUrl: "Image is too large. Try a smaller photo."
+    });
+  }
+
+  return { contentType, buffer };
+}
+
+export async function updateUserAvatarFromDataUrl(userId: string, dataUrl: string | null) {
+  if (dataUrl === null || dataUrl.trim() === "") {
+    throw new AppError("PROFILE_PHOTO_REQUIRED", 400, "PROFILE_PHOTO_REQUIRED", {
+      avatarUrl: "Profile photo is required and cannot be removed."
+    });
+  }
+
+  if (dataUrl.length > MAX_AVATAR_DATA_URL_CHARS) {
+    throw new AppError("VALIDATION_ERROR", 400, "INVALID_AVATAR", {
+      avatarUrl: "Image is too large. Try a smaller photo."
+    });
+  }
+
+  const { contentType, buffer } = parseAvatarDataUrl(dataUrl);
+  const extension = contentType === "image/png" ? "png" : contentType === "image/webp" ? "webp" : "jpg";
+
+  let avatarUrl: string;
+  try {
+    if (isSpacesConfigured()) {
+      try {
+        const uploaded = await uploadPublicObject({
+          purpose: "profile-photo",
+          userId,
+          fileName: `avatar.${extension}`,
+          contentType,
+          body: buffer
+        });
+        avatarUrl = uploaded.publicUrl;
+      } catch (spacesError) {
+        // Never block profile photos if object storage misconfigured — store compressed data URL.
+        console.warn("[avatar] spaces_upload_failed_falling_back", {
+          userId,
+          message: spacesError instanceof Error ? spacesError.message : String(spacesError)
+        });
+        avatarUrl = `data:${contentType};base64,${buffer.toString("base64")}`;
+      }
+    } else {
+      avatarUrl = `data:${contentType};base64,${buffer.toString("base64")}`;
+      console.warn("[avatar] Spaces not configured — storing compressed data URL on user record.");
+    }
+  } catch (error) {
+    console.error("[avatar] upload_failed", {
+      userId,
+      message: error instanceof Error ? error.message : String(error)
+    });
+    throw new AppError("UPLOAD_FAILED", 502, "UPLOAD_FAILED", {
+      avatarUrl: "Photo upload failed. Please try again in a moment."
+    });
+  }
+
+  const user = await prisma.user.update({
+    where: { id: userId },
+    data: { avatarUrl },
+    include: userInclude
+  });
+
+  return sanitizeUser(user);
+}
+
+export async function createAvatarUploadSession(userId: string) {
+  if (!isSpacesConfigured()) {
+    throw new AppError("STORAGE_NOT_CONFIGURED", 503, "STORAGE_NOT_CONFIGURED", {
+      avatarUrl: "Photo storage is temporarily unavailable. Try again shortly."
+    });
+  }
+
+  return createUploadSignedUrl({
+    purpose: "profile-photo",
+    userId,
+    fileName: "avatar.jpg",
+    contentType: "image/jpeg",
+    expiresInSeconds: 900
+  });
+}
+
+export async function confirmAvatarUpload(userId: string, objectKey: string) {
+  assertObjectKeyOwnedByUser(objectKey, userId);
+  const avatarUrl = publicUrlForObjectKey(objectKey);
+  const user = await prisma.user.update({
+    where: { id: userId },
+    data: { avatarUrl },
+    include: userInclude
+  });
+  return sanitizeUser(user);
+}
+
+export async function updateAuthenticatedProfile(
+  userId: string,
+  input: { fullName?: string; phoneNumber?: string | null; avatarUrl?: string | null }
+) {
+  const data: {
+    fullName?: string;
+    phoneNumber?: string | null;
+    avatarUrl?: string | null;
+  } = {};
+
+  if (typeof input.fullName === "string") {
+    const fullName = input.fullName.trim();
+    if (fullName.length < 2 || fullName.length > 100) {
+      throw new AppError("VALIDATION_ERROR", 400, "INVALID_NAME", { fullName: "Enter a valid name." });
+    }
+    data.fullName = fullName;
+  }
+
+  if (input.phoneNumber !== undefined) {
+    if (input.phoneNumber === null || input.phoneNumber.trim() === "") {
+      data.phoneNumber = null;
+    } else {
+      const normalized = normalizePhoneNumber(input.phoneNumber);
+      const existing = await prisma.user.findFirst({
+        where: { phoneNumber: normalized, NOT: { id: userId } }
+      });
+      if (existing) {
+        throw new AppError("PHONE_IN_USE", 409, "PHONE_IN_USE", {
+          phoneNumber: "That phone number is already linked to another account."
+        });
+      }
+      data.phoneNumber = normalized;
+    }
+  }
+
+  if (input.avatarUrl !== undefined) {
+    data.avatarUrl = input.avatarUrl;
+  }
+
+  const user = await prisma.user.update({
+    where: { id: userId },
+    data,
+    include: userInclude
+  });
+
+  return sanitizeUser(user);
+}
+
+export async function changePassword(
+  userId: string,
+  input: { currentPassword: string; password: string; confirmPassword: string }
+) {
+  const parsed = changePasswordSchema.parse(input);
+  const user = await prisma.user.findUnique({ where: { id: userId } });
+
+  if (!user) {
+    throw new AppError("NOT_FOUND", 404, "NOT_FOUND", { user: "User not found" });
+  }
+
+  if (!user.passwordHash) {
+    throw new AppError("USE_SOCIAL_LOGIN", 400, "USE_SOCIAL_LOGIN", {
+      password: "This account uses social sign-in instead of a password."
+    });
+  }
+
+  const valid = await verifyPassword(parsed.currentPassword, user.passwordHash);
+  if (!valid) {
+    throw new AppError("VALIDATION_ERROR", 400, "INVALID_PASSWORD", {
+      currentPassword: "Current password is incorrect."
+    });
+  }
+
+  const passwordHash = await hashPassword(parsed.password);
+  await prisma.user.update({
+    where: { id: userId },
+    data: { passwordHash }
+  });
+
+  return { ok: true as const };
+}
+
+export async function deleteAuthenticatedAccount(userId: string) {
+  const tombstoneEmail = `deleted+${userId}@deleted.local`;
+
+  await prisma.$transaction([
+    prisma.emailVerificationToken.deleteMany({ where: { userId } }),
+    prisma.passwordResetToken.deleteMany({ where: { userId } }),
+    prisma.user.update({
+      where: { id: userId },
+      data: {
+        accountStatus: AccountStatus.SUSPENDED,
+        email: tombstoneEmail,
+        fullName: "Deleted User",
+        phoneNumber: null,
+        avatarUrl: null,
+        passwordHash: null,
+        firebaseUid: null,
+        stripeCustomerId: null,
+        authProvider: AuthProvider.EMAIL,
+        profileCompleted: false,
+        emailVerified: false,
+        phoneVerified: false,
+        isVerified: false,
+        formattedAddress: null,
+        addressLine1: null,
+        city: null,
+        region: null,
+        postalCode: null,
+        latitude: null,
+        longitude: null
+      }
+    })
+  ]);
+
+  return { ok: true as const };
+}

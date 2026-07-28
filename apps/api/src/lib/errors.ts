@@ -1,0 +1,52 @@
+export class AppError extends Error {
+  constructor(
+    message: string,
+    readonly statusCode: number = 500,
+    readonly code?: string,
+    readonly errors?: Record<string, string>
+  ) {
+    super(message);
+    this.name = "AppError";
+  }
+}
+
+export function mapErrorToResponse(error: unknown): {
+  status: number;
+  body: { success?: boolean; error: string; code?: string; errors?: Record<string, string> };
+} {
+  if (error instanceof AppError) {
+    return {
+      status: error.statusCode,
+      body: {
+        ...(error.errors ? { success: false, errors: error.errors } : {}),
+        error: error.message,
+        ...(error.code ? { code: error.code } : {})
+      }
+    };
+  }
+
+  if (error instanceof Error) {
+    const known: Record<string, number> = {
+      AUTH_REQUIRED: 401,
+      INVALID_TOKEN: 401,
+      FORBIDDEN: 403,
+      NOT_FOUND: 404,
+      VALIDATION_ERROR: 400,
+      INVALID_STATUS_TRANSITION: 409,
+      CANCEL_NOT_ALLOWED: 409,
+      DEV_PAYMENT_DISABLED: 403
+    };
+
+    const status = known[error.message] ?? known[(error as Error & { code?: string }).code ?? ""] ?? 500;
+    const fieldErrors = (error as Error & { errors?: Record<string, string> }).errors;
+    if (fieldErrors && Object.keys(fieldErrors).length > 0) {
+      return {
+        status,
+        body: { success: false, error: error.message, errors: fieldErrors, ...((error as Error & { code?: string }).code ? { code: (error as Error & { code?: string }).code } : {}) }
+      };
+    }
+    return { status, body: { error: error.message } };
+  }
+
+  return { status: 500, body: { error: "INTERNAL_ERROR" } };
+}

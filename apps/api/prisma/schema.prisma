@@ -1,0 +1,526 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  PLATFORM_ADMIN
+  BUSINESS_OWNER
+  BUSINESS_STAFF
+  BUSINESS_CLIENT
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+  INVITED
+}
+
+enum AuthProvider {
+  EMAIL
+  GOOGLE
+  APPLE
+}
+
+enum BusinessIndustry {
+  CLEANING
+  LANDSCAPING
+}
+
+enum BusinessMembershipRole {
+  OWNER
+  MANAGER
+  SCHEDULER
+  SERVICE_PROVIDER
+  RECEPTIONIST
+}
+
+enum WebsiteStatus {
+  DRAFT
+  PUBLISHED
+  UNPUBLISHED
+}
+
+enum WebsiteThemeId {
+  CLEAN_MODERN
+  PREMIUM
+  MINIMAL
+  BOLD
+}
+
+enum WebsiteSectionType {
+  HEADER
+  HERO
+  ABOUT
+  SERVICES
+  PRICING
+  SERVICE_AREAS
+  GALLERY
+  TESTIMONIALS
+  FAQ
+  BOOKING_CTA
+  CONTACT
+  FOOTER
+}
+
+enum ServicePricingType {
+  FIXED
+  HOURLY
+  STARTING_AT
+  QUOTE_REQUIRED
+}
+
+enum BookingStatus {
+  REQUESTED
+  CONFIRMED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  REJECTED
+}
+
+enum PaymentCollectionMode {
+  NONE
+  DEPOSIT
+  FULL
+  AFTER_SERVICE
+}
+
+enum PaymentStatus {
+  REQUIRES_PAYMENT_METHOD
+  AUTHORIZED
+  CAPTURED
+  REFUNDED
+  PARTIALLY_REFUNDED
+  FAILED
+}
+
+enum SubscriptionPlan {
+  STARTER
+  PROFESSIONAL
+  GROWTH
+}
+
+enum SubscriptionStatus {
+  TRIAL
+  ACTIVE
+  PAST_DUE
+  CANCELLED
+}
+
+enum AIProvider {
+  OPENAI
+  ANTHROPIC
+  GOOGLE
+}
+
+enum BusinessPolicyType {
+  CANCELLATION
+  PRIVACY
+  TERMS
+}
+
+enum NotificationChannel {
+  PUSH
+  SMS
+  EMAIL
+  IN_APP
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+  READ
+}
+
+model User {
+  id                      String                   @id @default(uuid())
+  firebaseUid             String?                  @unique
+  authProvider            AuthProvider             @default(EMAIL)
+  email                   String                   @unique
+  phoneNumber             String?                  @unique
+  passwordHash            String?
+  fullName                String
+  avatarUrl               String?
+  roles                   UserRole[]               @default([BUSINESS_OWNER])
+  defaultRole             UserRole                 @default(BUSINESS_OWNER)
+  accountStatus           AccountStatus            @default(ACTIVE)
+  emailVerified           Boolean                  @default(false)
+  phoneVerified           Boolean                  @default(false)
+  profileCompleted        Boolean                  @default(false)
+  isVerified              Boolean                  @default(false)
+  formattedAddress        String?
+  addressLine1            String?
+  city                    String?
+  region                  String?
+  postalCode              String?
+  country                 String?                  @default("US")
+  latitude                Decimal?                 @db.Decimal(9, 6)
+  longitude               Decimal?                 @db.Decimal(9, 6)
+  stripeCustomerId        String?                  @unique
+  createdAt               DateTime                 @default(now())
+  updatedAt               DateTime                 @updatedAt
+  passwordResetTokens     PasswordResetToken[]
+  emailVerificationTokens EmailVerificationToken[]
+  notifications           Notification[]
+  devicePushTokens        DevicePushToken[]
+  auditLogs               AuditLog[]
+  businessMemberships     BusinessMembership[]
+  businessClients         BusinessClient[]
+  ownedBusinesses         Business[]               @relation("BusinessOwner")
+  aiConversations         AIConversation[]
+}
+
+model Business {
+  id                    String                 @id @default(uuid())
+  name                  String
+  slug                  String                 @unique
+  industry              BusinessIndustry
+  description           String?
+  phoneNumber           String?
+  email                 String?
+  formattedAddress      String?
+  addressLine1          String?
+  city                  String?
+  region                String?
+  postalCode            String?
+  country               String                 @default("US")
+  timezone              String                 @default("America/New_York")
+  currency              String                 @default("USD")
+  locale                String                 @default("en-US")
+  brandPrimaryColor     String                 @default("#2563eb")
+  brandSecondaryColor   String                 @default("#1e40af")
+  brandTone             String?
+  logoUrl               String?
+  heroHeadline          String?
+  heroSubheadline       String?
+  heroCtaText           String                 @default("Book a Service")
+  aboutContent          String?
+  paymentCollectionMode PaymentCollectionMode  @default(NONE)
+  customDomain          String?                @unique
+  websiteStatus         WebsiteStatus          @default(DRAFT)
+  themeId               WebsiteThemeId         @default(CLEAN_MODERN)
+  businessHours         Json?
+  ownerId               String
+  owner                 User                   @relation("BusinessOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  memberships           BusinessMembership[]
+  clients               BusinessClient[]
+  services              Service[]
+  bookings              Booking[]
+  websiteSections       WebsiteSection[]
+  policies              BusinessPolicy[]
+  serviceAreas          ServiceArea[]
+  reviews               BusinessReview[]
+  media                 Media[]
+  subscription          Subscription?
+  aiConversations       AIConversation[]
+  payments              BusinessPayment[]
+  notifications         Notification[]
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+
+  @@index([ownerId])
+  @@index([websiteStatus])
+}
+
+model BusinessMembership {
+  id         String                 @id @default(uuid())
+  businessId String
+  business   Business               @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role       BusinessMembershipRole @default(OWNER)
+  createdAt  DateTime               @default(now())
+  updatedAt  DateTime               @updatedAt
+
+  @@unique([businessId, userId])
+  @@index([userId])
+}
+
+model BusinessClient {
+  id           String           @id @default(uuid())
+  businessId   String
+  business     Business         @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  privateNotes String?
+  isActive     Boolean          @default(true)
+  consentedAt  DateTime         @default(now())
+  bookings     Booking[]
+  reviews      BusinessReview[]
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  @@unique([businessId, userId])
+  @@index([userId])
+}
+
+model Service {
+  id              String             @id @default(uuid())
+  businessId      String
+  business        Business           @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name            String
+  description     String?
+  pricingType     ServicePricingType @default(FIXED)
+  priceCents      Int?
+  durationMinutes Int?
+  imageUrl        String?
+  isBookable      Boolean            @default(true)
+  isArchived      Boolean            @default(false)
+  sortOrder       Int                @default(0)
+  bookings        Booking[]
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  @@index([businessId, isArchived])
+}
+
+model Booking {
+  id               String                 @id @default(uuid())
+  businessId       String
+  business         Business               @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  clientId         String
+  client           BusinessClient         @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  serviceId        String
+  service          Service                @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  status           BookingStatus          @default(REQUESTED)
+  scheduledAt      DateTime
+  addressLine1     String
+  addressLine2     String?
+  city             String
+  region           String
+  postalCode       String
+  country          String                 @default("US")
+  formattedAddress String?
+  clientNotes      String?
+  ownerNotes       String?
+  estimatedCents   Int?
+  statusHistory    BookingStatusHistory[]
+  review           BusinessReview?
+  payment          BusinessPayment?
+  notifications    Notification[]
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+
+  @@index([businessId, status])
+  @@index([businessId, scheduledAt])
+  @@index([clientId])
+}
+
+model BookingStatusHistory {
+  id         String         @id @default(uuid())
+  bookingId  String
+  booking    Booking        @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  fromStatus BookingStatus?
+  toStatus   BookingStatus
+  changedBy  String?
+  note       String?
+  createdAt  DateTime       @default(now())
+
+  @@index([bookingId, createdAt])
+}
+
+model WebsiteSection {
+  id         String             @id @default(uuid())
+  businessId String
+  business   Business           @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  type       WebsiteSectionType
+  enabled    Boolean            @default(true)
+  sortOrder  Int                @default(0)
+  content    Json               @default("{}")
+  createdAt  DateTime           @default(now())
+  updatedAt  DateTime           @updatedAt
+
+  @@unique([businessId, type])
+  @@index([businessId, sortOrder])
+}
+
+model BusinessPolicy {
+  id         String             @id @default(uuid())
+  businessId String
+  business   Business           @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  type       BusinessPolicyType
+  title      String
+  content    String
+  createdAt  DateTime           @default(now())
+  updatedAt  DateTime           @updatedAt
+
+  @@unique([businessId, type])
+}
+
+model ServiceArea {
+  id         String   @id @default(uuid())
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name       String
+  createdAt  DateTime @default(now())
+
+  @@index([businessId])
+}
+
+model Media {
+  id         String   @id @default(uuid())
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  purpose    String
+  objectKey  String
+  publicUrl  String
+  fileName   String
+  mimeType   String
+  sizeBytes  Int
+  createdAt  DateTime @default(now())
+
+  @@index([businessId, purpose])
+}
+
+model BusinessReview {
+  id         String         @id @default(uuid())
+  businessId String
+  business   Business       @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  bookingId  String         @unique
+  booking    Booking        @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  clientId   String
+  client     BusinessClient @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  rating     Int
+  comment    String?
+  ownerReply String?
+  flagged    Boolean        @default(false)
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+
+  @@index([businessId, createdAt])
+}
+
+model BusinessPayment {
+  id                    String        @id @default(uuid())
+  businessId            String
+  business              Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  bookingId             String        @unique
+  booking               Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  stripePaymentIntentId String?       @unique
+  status                PaymentStatus @default(REQUIRES_PAYMENT_METHOD)
+  amountCents           Int
+  currency              String        @default("usd")
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+
+  @@index([businessId])
+}
+
+model Subscription {
+  id                   String             @id @default(uuid())
+  businessId           String             @unique
+  business             Business           @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  plan                 SubscriptionPlan   @default(STARTER)
+  status               SubscriptionStatus @default(TRIAL)
+  stripeCustomerId     String?
+  stripeSubscriptionId String?
+  currentPeriodEnd     DateTime?
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+}
+
+model AIConversation {
+  id         String      @id @default(uuid())
+  businessId String
+  business   Business    @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  purpose    String      @default("onboarding")
+  provider   AIProvider  @default(OPENAI)
+  messages   AIMessage[]
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  @@index([businessId, userId])
+}
+
+model AIMessage {
+  id             String         @id @default(uuid())
+  conversationId String
+  conversation   AIConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           String
+  content        String
+  tokenCount     Int?
+  costCents      Int?
+  metadata       Json?
+  createdAt      DateTime       @default(now())
+
+  @@index([conversationId, createdAt])
+}
+
+model DevicePushToken {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token     String   @unique
+  platform  String
+  enabled   Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, enabled])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+model EmailVerificationToken {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+model Notification {
+  id         String              @id @default(uuid())
+  userId     String
+  user       User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  businessId String?
+  business   Business?           @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  bookingId  String?
+  booking    Booking?            @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  channel    NotificationChannel
+  status     NotificationStatus  @default(PENDING)
+  title      String
+  body       String
+  payload    Json?
+  createdAt  DateTime            @default(now())
+  readAt     DateTime?
+
+  @@index([userId, createdAt])
+  @@index([businessId, createdAt])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String?
+  actor      User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  businessId String?
+  action     String
+  entity     String
+  entityId   String
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@index([businessId, createdAt])
+}
