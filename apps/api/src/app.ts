@@ -39,8 +39,8 @@ export function createApp() {
   app.get("/", (_req, res) => {
     res.json({
       name: "DUTS Platform API",
-      version: "0.3.0",
-      product: "white-label-saas",
+      version: "0.4.0",
+      product: "ai-website-business-app-platform",
       health: "/health",
       ready: "/ready"
     });

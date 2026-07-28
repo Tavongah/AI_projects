@@ -95,6 +95,38 @@ async function main() {
   );
   assert(pub.status === 200, "Publish failed");
 
+  console.log("5b. Website document has sections");
+  const website = await request(`/platform/businesses/${businessId}/website`, {}, ownerToken);
+  assert(website.status === 200, "Website document failed");
+  assert(Array.isArray(website.body.sections), "Expected website sections array");
+  assert(Boolean(website.body.theme), "Expected theme tokens on document");
+
+  console.log("5c. AI assistant patch preview + apply");
+  const assistant = await request(
+    `/platform/businesses/${businessId}/ai/assistant/chat`,
+    {
+      method: "POST",
+      body: JSON.stringify({ message: "Change the brand colors to black and gold." })
+    },
+    ownerToken
+  );
+  assert(assistant.status === 200, `Assistant chat failed: ${JSON.stringify(assistant.body)}`);
+  assert(Array.isArray(assistant.body.patches), "Expected assistant patches");
+  if (assistant.body.patches.length > 0) {
+    const applied = await request(
+      `/platform/businesses/${businessId}/ai/assistant/apply`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          patches: assistant.body.patches,
+          summary: assistant.body.preview?.summary ?? "Assistant apply"
+        })
+      },
+      ownerToken
+    );
+    assert(applied.status === 200, `Assistant apply failed: ${JSON.stringify(applied.body)}`);
+  }
+
   console.log("6. Subdomain resolution + public site");
   const site = await request("/public/site", { headers: { "X-Tenant-Slug": slug } });
   assert(site.status === 200, `Public site failed: ${JSON.stringify(site.body)}`);

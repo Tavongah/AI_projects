@@ -81,3 +81,7 @@ export { APP_BRAND, brandSanitizeText } from "./brand.js";
 
 export * from "./saas/schemas.js";
 export * from "./saas/themes.js";
+export * from "./saas/locales.js";
+export * from "./saas/section-schemas.js";
+export * from "./saas/ai-patches.js";
+export * from "./saas/industries/index.js";

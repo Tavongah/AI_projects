@@ -6,16 +6,19 @@ export function PlatformLayout() {
   const authed = Boolean(getToken());
 
   return (
-    <>
-      <nav className="nav container">
-        <Link to="/">DUTS Platform</Link>
+    <div className="platform-shell">
+      <nav className="nav container platform-nav">
+        <Link to="/" className="platform-brand">
+          DUTS
+        </Link>
         {authed ? (
           <>
-            <Link to="/dashboard">Dashboard</Link>
+            <Link to="/onboarding">Create</Link>
             <Link to="/website">Website</Link>
+            <Link to="/dashboard">Dashboard</Link>
             <Link to="/services">Services</Link>
             <Link to="/bookings">Bookings</Link>
-            <Link to="/data">Data Ownership</Link>
+            <Link to="/data">Data</Link>
             <button
               className="btn btn-secondary"
               onClick={() => {
@@ -36,6 +39,6 @@ export function PlatformLayout() {
       <main>
         <Outlet />
       </main>
-    </>
+    </div>
   );
 }

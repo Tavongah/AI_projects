@@ -82,6 +82,8 @@ export const businessUpdateSchema = z.object({
   aboutContent: z.string().max(10000).optional(),
   paymentCollectionMode: z.enum(paymentCollectionModes).optional(),
   themeId: z.enum(websiteThemeIds).optional(),
+  layoutFamily: z.enum(["CLASSIC", "EDITORIAL", "BOLD_SPLIT", "MINIMAL_STACK"]).optional(),
+  heroVariant: z.enum(["CENTERED", "SPLIT", "OVERLAY", "MINIMAL"]).optional(),
   businessHours: z.record(z.string(), z.object({ open: z.string(), close: z.string(), closed: z.boolean() })).optional()
 });
 
@@ -101,10 +103,13 @@ export const serviceUpdateSchema = serviceCreateSchema.partial().extend({
 });
 
 export const websiteSectionUpdateSchema = z.object({
-  type: z.enum(websiteSectionTypes),
   enabled: z.boolean().optional(),
   sortOrder: z.number().int().min(0).optional(),
   content: z.record(z.string(), z.unknown()).optional()
+});
+
+export const websiteSectionsReorderSchema = z.object({
+  order: z.array(z.enum(websiteSectionTypes)).min(1)
 });
 
 export const websitePublishSchema = z.object({

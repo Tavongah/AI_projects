@@ -1,8 +1,8 @@
 {
   "name": "duts-platform",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
-  "description": "DUTS white-label SaaS platform for independent service businesses",
+  "description": "DUTS AI platform that creates websites and customer apps for service businesses",
   "workspaces": [
     "apps/*",
     "packages/*"

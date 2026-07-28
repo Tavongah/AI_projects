@@ -2,6 +2,8 @@ import {
   BusinessIndustry,
   BusinessMembershipRole,
   BusinessPolicyType,
+  HeroVariant,
+  LayoutFamily,
   UserRole,
   WebsiteSectionType,
   WebsiteStatus,
@@ -9,6 +11,8 @@ import {
 } from "@prisma/client";
 import {
   DEFAULT_WEBSITE_SECTIONS,
+  getIndustryConfig,
+  getLocaleProfile,
   platformRegisterSchema,
   businessUpdateSchema,
   type PlatformRegisterInput,
@@ -19,6 +23,7 @@ import { AppError } from "../../lib/errors.js";
 import { hashPassword } from "../../lib/password.js";
 import { issueToken, sanitizeUser } from "../auth/auth.service.js";
 import { writeAuditLog } from "../../middleware/tenant-auth.js";
+import { buildDefaultSectionContent } from "../website/website.document.js";
 
 function slugify(name: string): string {
   return name
@@ -52,6 +57,8 @@ const DEFAULT_HOURS = {
 export async function registerPlatformOwner(input: PlatformRegisterInput) {
   const parsed = platformRegisterSchema.parse(input);
   const email = parsed.ownerEmail.toLowerCase();
+  const industry = getIndustryConfig(parsed.industry);
+  const locale = getLocaleProfile(parsed.country);
 
   const existing = await prisma.user.findUnique({ where: { email } });
   if (existing) {
@@ -60,6 +67,15 @@ export async function registerPlatformOwner(input: PlatformRegisterInput) {
 
   const slug = await uniqueSlug(parsed.businessName);
   const passwordHash = await hashPassword(parsed.password);
+  const sectionDefaults = buildDefaultSectionContent({
+    industry: parsed.industry,
+    businessName: parsed.businessName.trim(),
+    heroHeadline: industry.heroHeadline,
+    heroSubheadline: industry.heroSubheadline,
+    heroCtaText: industry.heroCtaText,
+    aboutContent: `${parsed.businessName.trim()} — ${industry.aboutSeed}`,
+    country: locale.country
+  });
 
   const result = await prisma.$transaction(async (tx) => {
     const user = await tx.user.create({
@@ -71,7 +87,7 @@ export async function registerPlatformOwner(input: PlatformRegisterInput) {
         roles: [UserRole.BUSINESS_OWNER],
         defaultRole: UserRole.BUSINESS_OWNER,
         profileCompleted: true,
-        country: parsed.country
+        country: locale.country
       }
     });
 
@@ -82,14 +98,23 @@ export async function registerPlatformOwner(input: PlatformRegisterInput) {
         industry: parsed.industry as BusinessIndustry,
         phoneNumber: parsed.phoneNumber,
         email,
-        country: parsed.country,
+        country: locale.country,
+        currency: locale.currency,
+        locale: locale.locale,
+        timezone: locale.timezone,
         ownerId: user.id,
         websiteStatus: WebsiteStatus.DRAFT,
-        themeId: WebsiteThemeId.CLEAN_MODERN,
+        themeId: industry.defaultThemeId as WebsiteThemeId,
+        layoutFamily: industry.layoutFamily as LayoutFamily,
+        heroVariant: industry.heroVariant as HeroVariant,
+        brandPrimaryColor: industry.defaultBrandPrimary,
+        brandSecondaryColor: industry.defaultBrandSecondary,
+        brandTone: industry.brandTone,
         businessHours: DEFAULT_HOURS,
-        heroHeadline: `Professional ${parsed.industry === "CLEANING" ? "Cleaning" : "Landscaping"} Services`,
-        heroCtaText: "Book a Service",
-        aboutContent: `${parsed.businessName} provides trusted local services.`
+        heroHeadline: industry.heroHeadline,
+        heroSubheadline: industry.heroSubheadline,
+        heroCtaText: industry.heroCtaText,
+        aboutContent: `${parsed.businessName.trim()} — ${industry.aboutSeed}`
       }
     });
 
@@ -106,13 +131,35 @@ export async function registerPlatformOwner(input: PlatformRegisterInput) {
     });
 
     for (const section of DEFAULT_WEBSITE_SECTIONS) {
+      const enabledExtra = industry.enabledExtraSections as readonly string[];
+      let enabled = section.enabled;
+      if (section.type === "GALLERY") enabled = enabledExtra.includes("GALLERY");
+      if (section.type === "PRICING") enabled = enabledExtra.includes("PRICING") || section.enabled;
+      if (section.type === "TESTIMONIALS") {
+        enabled = enabledExtra.includes("TESTIMONIALS") || section.enabled;
+      }
+
       await tx.websiteSection.create({
         data: {
           businessId: business.id,
           type: section.type as WebsiteSectionType,
-          enabled: section.enabled,
+          enabled,
           sortOrder: section.sortOrder,
-          content: {}
+          content: sectionDefaults[section.type as keyof typeof sectionDefaults] ?? {}
+        }
+      });
+    }
+
+    for (const [index, svc] of industry.suggestedServices.entries()) {
+      await tx.service.create({
+        data: {
+          businessId: business.id,
+          name: svc.name,
+          description: svc.description,
+          pricingType: svc.pricingType,
+          priceCents: svc.priceCents,
+          durationMinutes: svc.durationMinutes,
+          sortOrder: index
         }
       });
     }
@@ -180,9 +227,22 @@ export async function updateBusiness(businessId: string, userId: string, input: 
     where: { businessId_userId: { businessId, userId } }
   });
 
+  const data = { ...parsed } as BusinessUpdateInput & {
+    currency?: string;
+    locale?: string;
+    timezone?: string;
+  };
+
+  if (parsed.country) {
+    const locale = getLocaleProfile(parsed.country);
+    data.currency = parsed.currency ?? locale.currency;
+    data.locale = parsed.locale ?? locale.locale;
+    data.timezone = parsed.timezone ?? locale.timezone;
+  }
+
   const business = await prisma.business.update({
     where: { id: businessId },
-    data: parsed
+    data
   });
 
   await writeAuditLog({

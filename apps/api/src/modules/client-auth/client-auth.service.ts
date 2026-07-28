@@ -118,8 +118,21 @@ export async function getClientPortal(businessId: string, userId: string) {
     include: { user: true }
   });
 
+  const business = await prisma.business.findUniqueOrThrow({
+    where: { id: businessId },
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+      brandPrimaryColor: true,
+      brandSecondaryColor: true,
+      logoUrl: true,
+      themeId: true
+    }
+  });
+
   const bookings = await listClientBookings(businessId, client.id);
-  return { client, bookings };
+  return { business, client, bookings };
 }
 
 export async function createBookingReview(

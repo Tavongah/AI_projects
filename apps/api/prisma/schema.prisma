@@ -52,6 +52,20 @@ enum WebsiteThemeId {
   BOLD
 }
 
+enum LayoutFamily {
+  CLASSIC
+  EDITORIAL
+  BOLD_SPLIT
+  MINIMAL_STACK
+}
+
+enum HeroVariant {
+  CENTERED
+  SPLIT
+  OVERLAY
+  MINIMAL
+}
+
 enum WebsiteSectionType {
   HEADER
   HERO
@@ -205,6 +219,8 @@ model Business {
   customDomain          String?                @unique
   websiteStatus         WebsiteStatus          @default(DRAFT)
   themeId               WebsiteThemeId         @default(CLEAN_MODERN)
+  layoutFamily          LayoutFamily           @default(CLASSIC)
+  heroVariant           HeroVariant            @default(CENTERED)
   businessHours         Json?
   ownerId               String
   owner                 User                   @relation("BusinessOwner", fields: [ownerId], references: [id], onDelete: Restrict)
@@ -213,6 +229,7 @@ model Business {
   services              Service[]
   bookings              Booking[]
   websiteSections       WebsiteSection[]
+  websiteRevisions      WebsiteRevision[]
   policies              BusinessPolicy[]
   serviceAreas          ServiceArea[]
   reviews               BusinessReview[]
@@ -338,6 +355,19 @@ model WebsiteSection {
 
   @@unique([businessId, type])
   @@index([businessId, sortOrder])
+}
+
+model WebsiteRevision {
+  id         String   @id @default(uuid())
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  source     String
+  label      String?
+  snapshot   Json
+  createdBy  String?
+  createdAt  DateTime @default(now())
+
+  @@index([businessId, createdAt])
 }
 
 model BusinessPolicy {

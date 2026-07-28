@@ -42,8 +42,8 @@ export function RegisterPage() {
   return (
     <div className="container" style={{ maxWidth: 520, paddingTop: "2rem" }}>
       <div className="card">
-        <h1>Create your business</h1>
-        <p>Platform registration is for business owners only.</p>
+        <h1>Create your AI website</h1>
+        <p>Start with a short business profile — then describe the rest in chat.</p>
         <form onSubmit={onSubmit}>
           <div className="field">
             <label className="label">Your name</label>
@@ -69,6 +69,15 @@ export function RegisterPage() {
             </select>
           </div>
           <div className="field">
+            <label className="label">Country</label>
+            <select className="select" name="country" required defaultValue="US">
+              <option value="US">United States</option>
+              <option value="GB">United Kingdom</option>
+              <option value="CA">Canada</option>
+              <option value="AU">Australia</option>
+            </select>
+          </div>
+          <div className="field">
             <label className="label">Password</label>
             <input className="input" type="password" name="password" required minLength={8} />
           </div>
@@ -77,8 +86,8 @@ export function RegisterPage() {
             <input className="input" type="password" name="confirmPassword" required minLength={8} />
           </div>
           {error && <p className="error">{error}</p>}
-          <button className="btn btn-primary" type="submit" disabled={loading}>
-            {loading ? "Creating..." : "Create business"}
+          <button className="btn btn-primary" type="submit" disabled={loading} style={{ background: "#0f766e" }}>
+            {loading ? "Creating..." : "Continue to AI setup"}
           </button>
         </form>
       </div>
