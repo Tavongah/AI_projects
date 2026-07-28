@@ -47,7 +47,7 @@ export async function assertBusinessClient(userId: string, businessId: string) {
 }
 
 export function requirePlatformAdmin(req: Request, res: Response, next: NextFunction): void {
-  if (!req.auth?.roles.some((r) => r === UserRole.PLATFORM_ADMIN || r === UserRole.ADMIN)) {
+  if (!req.auth?.roles.some((r) => r === UserRole.PLATFORM_ADMIN)) {
     res.status(403).json({ error: "FORBIDDEN" });
     return;
   }

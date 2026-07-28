@@ -32,7 +32,7 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
       userId: payload.sub,
       roles: payload.roles ?? [],
       accountStatus: payload.accountStatus ?? AccountStatus.ACTIVE,
-      defaultRole: payload.defaultRole ?? UserRole.CLIENT
+      defaultRole: payload.defaultRole ?? UserRole.BUSINESS_OWNER
     };
     next();
   } catch {
@@ -70,43 +70,8 @@ export function requireRole(...roles: UserRole[]) {
   };
 }
 
-export function requireApprovedWorker(req: Request, res: Response, next: NextFunction): void {
-  if (!req.auth) {
-    res.status(401).json({ error: "AUTH_REQUIRED" });
-    return;
-  }
-
-  if (!req.auth.roles.includes(UserRole.WORKER)) {
-    res.status(403).json({ error: "FORBIDDEN" });
-    return;
-  }
-
-  if (req.auth.accountStatus === AccountStatus.PENDING_APPROVAL) {
-    res.status(403).json({ error: "WORKER_PENDING_APPROVAL", message: "Your account is still under review." });
-    return;
-  }
-
-  if (req.auth.accountStatus === AccountStatus.REJECTED) {
-    res.status(403).json({ error: "WORKER_REJECTED", message: "Your worker application was not approved." });
-    return;
-  }
-
-  if (req.auth.accountStatus === AccountStatus.SUSPENDED) {
-    res.status(403).json({ error: "ACCOUNT_SUSPENDED", message: "Your account has been suspended." });
-    return;
-  }
-
-  if (req.auth.accountStatus !== AccountStatus.APPROVED) {
-    res.status(403).json({ error: "WORKER_NOT_APPROVED" });
-    return;
-  }
-
-  next();
-}
-
 export async function getCurrentUser(userId: string) {
   return prisma.user.findUniqueOrThrow({
-    where: { id: userId },
-    include: { workerProfile: { include: { serviceCategories: true } } }
+    where: { id: userId }
   });
 }

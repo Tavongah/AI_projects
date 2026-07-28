@@ -1,13 +1,6 @@
 import { z } from "zod";
-import { MAX_WORKER_TRAVEL_MILES } from "./limits.js";
 
-export const accountStatuses = [
-  "ACTIVE",
-  "SUSPENDED",
-  "PENDING_APPROVAL",
-  "APPROVED",
-  "REJECTED"
-] as const;
+export const accountStatuses = ["ACTIVE", "SUSPENDED", "INVITED"] as const;
 
 export type AccountStatus = (typeof accountStatuses)[number];
 
@@ -43,7 +36,8 @@ export const loginSchema = z.object({
   password: z.string().min(1, "Password is required")
 });
 
-export const customerRegisterSchema = z
+/** Central platform registration for business owners. */
+export const businessOwnerRegisterSchema = z
   .object({
     fullName: z.string().trim().min(2, "Full name is required").max(100),
     email: emailSchema,
@@ -58,77 +52,6 @@ export const customerRegisterSchema = z
     message: "Passwords must match",
     path: ["confirmPassword"]
   });
-
-export const workerRegisterSchema = z
-  .object({
-    fullName: z.string().trim().min(2, "Full name is required").max(100),
-    email: emailSchema,
-    phoneNumber: optionalPhoneSchema,
-    password: passwordSchema,
-    confirmPassword: z.string(),
-    acceptTerms: z.literal(true, {
-      error: "Please accept the Terms of Service and Privacy Policy"
-    }),
-    bio: z.string().min(20, "Bio must be at least 20 characters").max(500),
-    serviceCategoryIds: z.array(z.string().uuid()).min(1, "Select at least one service"),
-    city: z.string().min(2, "City is required").max(80),
-    serviceArea: z.string().min(2, "Service area is required").max(120),
-    travelDistanceMiles: z.number().min(1).max(MAX_WORKER_TRAVEL_MILES),
-    workExperience: z.string().min(10, "Work experience is required").max(500),
-    availabilityNotes: z.string().max(200).optional(),
-    hourlyRateCents: z.number().int().min(1000).max(50000).optional(),
-    minJobAmountCents: z.number().int().min(1000).max(100000).default(5000),
-    hasVehicle: z.boolean().default(false),
-    profilePhotoDataUrl: z
-      .string()
-      .min(32, "Profile photo is required")
-      .max(400_000, "Profile photo is too large. Compress and try again.")
-      .refine((value) => /^data:image\/(jpeg|jpg|png|webp);base64,/i.test(value), {
-        message: "Upload a JPEG, PNG, or WebP profile photo"
-      }),
-    governmentIdType: z.enum(["DRIVERS_LICENSE", "STATE_ID", "NATIONAL_ID"], {
-      error: "Select a government ID type"
-    }),
-    governmentIdFrontDataUrl: z
-      .string()
-      .min(32, "Government ID front image is required")
-      .max(400_000, "ID image is too large. Compress and try again.")
-      .refine((value) => /^data:image\/(jpeg|jpg|png|webp);base64,/i.test(value), {
-        message: "Upload a JPEG, PNG, or WebP ID image"
-      }),
-    governmentIdBackDataUrl: z
-      .string()
-      .min(32)
-      .max(400_000, "ID image is too large. Compress and try again.")
-      .refine((value) => /^data:image\/(jpeg|jpg|png|webp);base64,/i.test(value), {
-        message: "Upload a JPEG, PNG, or WebP ID image"
-      })
-      .optional(),
-    governmentIdAcknowledged: z.literal(true, {
-      error: "Government ID acknowledgment is required"
-    }),
-    proofOfAddressAcknowledged: z.literal(true, {
-      error: "Proof of address acknowledgment is required"
-    }),
-    platformRulesAgreed: z.literal(true, {
-      error: "You must agree to platform rules"
-    }),
-    backgroundCheckConsent: z.literal(true, {
-      error: "Background check consent is required"
-    })
-  })
-  .refine((data) => data.password === data.confirmPassword, {
-    message: "Passwords must match",
-    path: ["confirmPassword"]
-  })
-  .refine(
-    (data) =>
-      data.governmentIdType === "NATIONAL_ID" || Boolean(data.governmentIdBackDataUrl),
-    {
-      message: "Government ID back image is required for this ID type",
-      path: ["governmentIdBackDataUrl"]
-    }
-  );
 
 export const forgotPasswordSchema = z.object({
   email: emailSchema
@@ -161,8 +84,7 @@ export const changePasswordSchema = z
   });
 
 export type LoginInput = z.infer<typeof loginSchema>;
-export type CustomerRegisterInput = z.infer<typeof customerRegisterSchema>;
-export type WorkerRegisterInput = z.infer<typeof workerRegisterSchema>;
+export type BusinessOwnerRegisterInput = z.infer<typeof businessOwnerRegisterSchema>;
 export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
@@ -173,7 +95,7 @@ export type AuthProvider = (typeof authProviders)[number];
 export const socialLoginSchema = z.object({
   provider: z.enum(["google", "apple"]),
   idToken: z.string().min(20, "Missing sign-in token"),
-  intendedRole: z.enum(["CLIENT", "WORKER"]).default("CLIENT")
+  intendedRole: z.enum(["BUSINESS_OWNER", "BUSINESS_CLIENT"]).default("BUSINESS_OWNER")
 });
 
 export const phoneOtpRequestSchema = z.object({
@@ -189,7 +111,7 @@ export const completeProfileSchema = z.object({
   fullName: z.string().trim().min(2).max(100),
   email: emailSchema.optional(),
   phoneNumber: optionalPhoneSchema,
-  defaultRole: z.enum(["CLIENT", "WORKER"]),
+  defaultRole: z.enum(["BUSINESS_OWNER", "BUSINESS_CLIENT", "BUSINESS_STAFF"]),
   avatarUrl: z.string().url().max(2048).optional(),
   location: z
     .object({

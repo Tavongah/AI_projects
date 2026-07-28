@@ -1,79 +1,56 @@
-# DUTS Platform — White-Label SaaS (Phase 1)
+# DUTS Platform
 
-Separate product cloned from the DUTS marketplace codebase (`Tavongah/Gig`). The original production marketplace is **not modified**.
+White-label SaaS for independent service businesses (cleaning, landscaping, and more).
 
-This platform helps service-business owners (cleaning, landscaping) launch a branded website, accept booking requests, and own their client relationships — without marketplace features.
+This repository is a **clone** of the former DUTS marketplace codebase with marketplace functionality **permanently removed**. The live marketplace remains in a separate repository (`Tavongah/Gig`) and is unaffected.
 
 ## Applications
 
-| App | Purpose |
-| --- | --- |
-| `apps/web` | Business owner dashboard, AI onboarding, public websites, client portal |
-| `apps/api` | Multi-tenant Express API with tenant isolation |
-| `apps/admin` | Legacy platform admin (marketplace operations) |
-| `apps/mobile` | Legacy marketplace mobile app (disabled in SaaS UX) |
-| `packages/shared` | Shared Zod schemas, themes, validation |
+| App | Path | Purpose |
+|-----|------|---------|
+| API | `apps/api` | Express + Prisma multi-tenant backend |
+| Web | `apps/web` | Business-owner dashboard + tenant client sites |
+| Shared | `packages/shared` | Zod schemas, themes, shared types |
 
-## Phase 1 capabilities
+### Intentionally excluded
 
-- Business owner registration and business creation
-- AI-guided onboarding with structured extraction (OpenAI or demo fallback)
-- Section-based branded websites with 4 themes
-- Subdomain tenant resolution (`slug.duts.com`)
-- Client registration scoped to one business
-- Booking requests with owner approval workflow
-- CSV export for clients, services, bookings
-- Marketplace routes disabled by default (`MARKETPLACE_ENABLED=false`)
+- **Mobile app** — marketplace Expo client removed; Phase 1 is responsive web only
+- **Admin marketplace console** — removed; platform admin uses API/web foundations
+- **Marketing marketplace site** — removed
 
-## Documentation
+## Roles
 
-- [Phase 1 Audit](./docs/PHASE1_AUDIT.md)
-- [Phase 1 Plan](./docs/PHASE1_PLAN.md)
-- [Deployment Guide](./docs/DEPLOYMENT.md)
+- Platform Administrator
+- Business Owner
+- Business Staff
+- Business Client
 
 ## Local development
 
 ```bash
+cp .env.example .env
+# Set JWT_SECRET and ADMIN_SEED_PASSWORD (min 12 chars)
+
 npm install
 docker compose up -d postgres redis
-cp .env.example .env
-cp apps/web/.env.example apps/web/.env
-
 npm run db:migrate
-npm run dev:api    # http://localhost:4000
-npm run dev:web    # http://localhost:5174
+npm run db:seed
+npm run dev:api
+npm run dev:web
 ```
 
-### Test tenant website locally
+Database: local PostgreSQL database `duts_saas` (not the live DUTS marketplace DB).
 
-After registering a business and publishing:
-
-```
-http://localhost:5174?tenant=your-business-slug
-```
-
-### Run SaaS integration tests
+## Tests
 
 ```bash
-npm run test:saas --workspace @gigflow/api
+npm run test:saas
+npm run test:auth
 ```
 
-## Architecture highlights
+## Safety
 
-- **Tenant isolation**: All business data scoped by `businessId`; server-side authorization helpers
-- **AI provider abstraction**: OpenAI implementation with Zod-validated structured output
-- **Single deployment**: Public websites rendered dynamically from database content
-- **Marketplace preserved**: Legacy gig/worker code kept behind feature flag for safe rollback
-
-## User roles
-
-| Role | Access |
-| --- | --- |
-| Platform Administrator | All businesses, subscriptions, abuse reports |
-| Business Owner | Own business dashboard, website, bookings, clients |
-| Business Staff | Architecture prepared; full management in future phase |
-| Business Client | Single-business branded website and portal only |
-
-## Original marketplace
-
-The source marketplace remains at [Tavongah/Gig](https://github.com/Tavongah/Gig). Do not deploy this SaaS branch against production marketplace credentials.
+- Remote: `github.com/Tavongah/AI_projects`
+- Original marketplace: `github.com/Tavongah/Gig` (do not deploy this clone against that production stack)
+- Backup tag: `pre-marketplace-removal`
+- Cleanup report: `docs/MARKETPLACE_REMOVAL_REPORT.md`

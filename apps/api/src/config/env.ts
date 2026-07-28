@@ -18,6 +18,7 @@ const envSchema = z.object({
   REDIS_URL: z.string().url().default("redis://localhost:6379"),
   JWT_SECRET: z.string().min(24),
   API_PUBLIC_URL: optionalUrl,
+  WEB_PUBLIC_URL: z.string().url().default("http://localhost:5173"),
   CORS_ORIGINS: z.string().default("*"),
   TRUST_PROXY: z
     .string()
@@ -29,9 +30,6 @@ const envSchema = z.object({
   STRIPE_SECRET_KEY: optionalString,
   STRIPE_PUBLISHABLE_KEY: optionalString,
   STRIPE_WEBHOOK_SECRET: optionalString,
-  STRIPE_CONNECT_CLIENT_ID: optionalString,
-  MOBILE_PUBLIC_URL: z.string().url().default("http://localhost:8081"),
-  GOOGLE_MAPS_API_KEY: optionalString,
   S3_BUCKET: optionalString,
   S3_ENDPOINT: optionalUrl,
   AWS_REGION: optionalString,
@@ -43,7 +41,7 @@ const envSchema = z.object({
   SPACES_ACCESS_KEY_ID: optionalString,
   SPACES_SECRET_ACCESS_KEY: optionalString,
   SPACES_CDN_URL: optionalUrl,
-  /** Preferred free email provider: https://resend.com (100 emails/day free). */
+  /** Preferred free email provider: https://resend.com */
   RESEND_API_KEY: optionalString,
   /** Optional legacy provider. Used only if RESEND_API_KEY is unset. */
   SENDGRID_API_KEY: optionalString,
@@ -53,13 +51,8 @@ const envSchema = z.object({
   TWILIO_FROM_NUMBER: optionalString,
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
   SENTRY_DSN: optionalUrl,
-  /** Log verification / reset links to API stdout when no email provider is configured (beta). */
+  /** Log verification / reset links to API stdout when no email provider is configured. */
   LOG_VERIFICATION_TO_CONSOLE: z
-    .string()
-    .optional()
-    .transform((value) => value === "true" || value === "1"),
-  /** When false (default for SaaS), marketplace gig/worker routes are disabled. */
-  MARKETPLACE_ENABLED: z
     .string()
     .optional()
     .transform((value) => value === "true" || value === "1"),

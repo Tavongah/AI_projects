@@ -37,7 +37,7 @@ async function main() {
       businessName: `Bright Home ${suffix}`,
       industry: "CLEANING",
       country: "US",
-      phoneNumber: "2035550100"
+      phoneNumber: `203555${String(suffix).slice(-4)}`
     })
   });
   assert(reg.status === 201, `Registration failed: ${JSON.stringify(reg.body)}`);
@@ -108,7 +108,7 @@ async function main() {
       body: JSON.stringify({
         fullName: "Test Client",
         email: clientEmail,
-        phoneNumber: "2035550199",
+        phoneNumber: `203556${String(suffix).slice(-4)}`,
         password: "Test1234!",
         confirmPassword: "Test1234!",
         acceptTerms: true
@@ -178,18 +178,22 @@ async function main() {
       businessName: `Other Biz ${suffix}`,
       industry: "LANDSCAPING",
       country: "US",
-      phoneNumber: "2035550101"
+      phoneNumber: `203557${String(suffix).slice(-4)}`
     })
   });
   const otherToken = reg2.body.token as string;
   const cross = await request(`/platform/businesses/${businessId}/bookings`, {}, otherToken);
   assert(cross.status === 403, "Cross-tenant access should be forbidden");
 
-  console.log("13. Marketplace disabled");
+  console.log("13. Marketplace routes permanently removed");
   const gigs = await request("/gigs/categories");
-  assert(gigs.status === 404, "Marketplace routes should be disabled");
+  assert(gigs.status === 404, "Gig routes must not exist");
+  const workers = await request("/workers/me");
+  assert(workers.status === 404, "Worker routes must not exist");
+  const onboarding = await request("/onboarding", { method: "POST", body: "{}" });
+  assert(onboarding.status === 404, "Marketplace onboarding routes must not exist");
 
-  console.log("\nAll SaaS Phase 1 tests passed.");
+  console.log("\nAll SaaS foundation tests passed.");
 }
 
 main().catch((err) => {

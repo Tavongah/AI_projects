@@ -8,7 +8,7 @@ export function LandingPage() {
         <h1>Your branded website and booking platform</h1>
         <p style={{ maxWidth: 640, margin: "1rem auto" }}>
           Launch a professional website, accept booking requests, and own every client relationship —
-          without marketplace noise.
+          built for independent service businesses.
         </p>
         <div style={{ display: "flex", gap: "1rem", justifyContent: "center", flexWrap: "wrap" }}>
           <Link className="btn btn-primary" to="/register">

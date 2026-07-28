@@ -1,71 +1,37 @@
-# DUTS SaaS Platform — Phase 1 Deployment
+# Deployment (SaaS)
 
-Separate deployment from production DUTS marketplace (`Tavongah/Gig`).
+Database for this project must be a **dedicated** `duts_saas` (or equivalent) database.
 
-## Prerequisites
+Never point this clone at the live DUTS marketplace database or Redis from `Tavongah/Gig`.
 
-- Node.js >= 22.13
-- Docker (PostgreSQL + Redis)
-- Separate credentials for database, JWT, Stripe, storage, and email
+## Required environment
 
-## Local Setup
-
-```bash
-npm install
-docker compose up -d postgres redis
-cp .env.example .env
-# Set JWT_SECRET, DATABASE_URL=duts_saas, MARKETPLACE_ENABLED=false
-
-npm run db:migrate
-npm run db:seed
-npm run dev:api    # Terminal 1 — http://localhost:4000
-npm run dev:web    # Terminal 2 — http://localhost:5174
-```
-
-## Environment Variables
+See `.env.example` for the full schema. Critical keys:
 
 | Variable | Required | Notes |
-| --- | --- | --- |
-| `DATABASE_URL` | Yes | Separate DB, e.g. `postgresql://postgres:postgres@localhost:5432/duts_saas` |
-| `JWT_SECRET` | Yes | Unique 32+ char secret |
-| `REDIS_URL` | Yes | `redis://localhost:6379` |
-| `MARKETPLACE_ENABLED` | No | Default `false` for SaaS |
-| `PLATFORM_DOMAIN` | No | Default `duts.com` |
-| `OPENAI_API_KEY` | No | Enables live AI onboarding |
-| `STRIPE_*` | No | Separate Stripe test account |
-| `SPACES_*` / `S3_*` | No | Separate storage bucket |
-| `CORS_ORIGINS` | Yes | Include platform + tenant origins |
+|----------|----------|-------|
+| `DATABASE_URL` | Yes | Separate SaaS Postgres DB |
+| `REDIS_URL` | Yes | Rate limiting |
+| `JWT_SECRET` | Yes | Min 24 characters |
+| `WEB_PUBLIC_URL` | Yes | Owner/web app URL for email links |
+| `PLATFORM_DOMAIN` | Yes | Tenant subdomain base |
+| `ADMIN_SEED_PASSWORD` | Seed | Platform admin bootstrap |
+| `OPENAI_API_KEY` | AI features | Optional until AI onboarding used |
+| `STRIPE_*` | Payments | Business booking payments (no Connect) |
 
-## Subdomain Configuration
-
-Production requires wildcard DNS:
-
-```
-*.duts.com  →  load balancer / app server
-app.duts.com → platform (business owner dashboard)
-```
-
-Local development uses:
-
-- Platform: `http://localhost:5174`
-- Tenant: `http://localhost:5174?tenant=brighthome` or header `X-Tenant-Slug: brighthome`
-
-## Database Migration
+## Local
 
 ```bash
+cp .env.example .env
+npm install
+docker compose up -d postgres redis   # or local Postgres/Redis
 npm run db:migrate
+npm run db:seed
+npm run dev:api
+npm run dev:web
 ```
 
-Rollback: restore previous migration snapshot or `prisma migrate resolve`.
+## Render / DigitalOcean
 
-## Stripe
-
-1. Create separate Stripe account/project
-2. Configure webhooks to SaaS API only
-3. Platform subscriptions and client service payments use separate metadata (`businessId`)
-
-## Rollback
-
-1. Revert deployment to previous image
-2. Run `prisma migrate deploy` on previous migration if schema changed
-3. Marketplace code remains available via `MARKETPLACE_ENABLED=true`
+- Render blueprint: `render.yaml` (`duts-api`, `duts-web`, `duts-saas-db`)
+- Do **not** reuse gigflow marketplace service names or production credentials

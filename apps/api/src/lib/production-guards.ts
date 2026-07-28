@@ -27,7 +27,7 @@ export function logProductionReadinessWarnings(): void {
     warnings.push("STRIPE_WEBHOOK_SECRET missing — Stripe webhooks will not verify.");
   }
   if (!env.STRIPE_PUBLISHABLE_KEY) {
-    warnings.push("STRIPE_PUBLISHABLE_KEY missing — mobile card form will not load.");
+    warnings.push("STRIPE_PUBLISHABLE_KEY missing — client payment forms will not load.");
   }
   if (!env.FIREBASE_PROJECT_ID || !env.FIREBASE_CLIENT_EMAIL || !env.FIREBASE_PRIVATE_KEY) {
     warnings.push("Firebase Admin incomplete — Google/Apple sign-in will fail.");
@@ -36,7 +36,7 @@ export function logProductionReadinessWarnings(): void {
     warnings.push("Object storage not configured — uploads will fail.");
   }
   if (env.CORS_ORIGINS === "*") {
-    warnings.push('CORS_ORIGINS is "*" — set explicit admin and mobile origins.');
+    warnings.push('CORS_ORIGINS is "*" — set explicit web app origins.');
   }
   if (process.env.ALLOW_DEV_PAYMENT_BYPASS === "true") {
     warnings.push("ALLOW_DEV_PAYMENT_BYPASS=true — remove before taking live payments.");
