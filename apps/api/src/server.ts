@@ -1,0 +1,54 @@
+import http from "node:http";
+import { env } from "./config/env.js";
+import { prisma } from "./config/prisma.js";
+import { connectRedis, redis } from "./config/redis.js";
+import { createApp } from "./app.js";
+import { logProductionReadinessWarnings } from "./lib/production-guards.js";
+
+const app = createApp();
+const httpServer = http.createServer(app);
+
+async function shutdown(): Promise<void> {
+  console.log("Shutting down...");
+  await new Promise<void>((resolve) => {
+    httpServer.close(() => resolve());
+  });
+  await redis.quit();
+  await prisma.$disconnect();
+  process.exit(0);
+}
+
+async function connectRedisWithRetry(maxAttempts = 30, delayMs = 5000): Promise<void> {
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      await connectRedis();
+      console.log("Redis connected");
+      return;
+    } catch (error) {
+      console.error(`Redis connection failed (attempt ${attempt}/${maxAttempts}):`, error);
+      if (attempt === maxAttempts) {
+        console.error("Continuing without Redis — rate limiting may be degraded.");
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+  }
+}
+
+async function bootstrap(): Promise<void> {
+  logProductionReadinessWarnings();
+
+  httpServer.listen(env.PORT, "0.0.0.0", () => {
+    console.log(`DUTS SaaS API listening on 0.0.0.0:${env.PORT} (${env.NODE_ENV})`);
+  });
+
+  void connectRedisWithRetry();
+}
+
+bootstrap().catch((error) => {
+  console.error("Failed to start API:", error);
+  process.exit(1);
+});
+
+process.on("SIGTERM", () => void shutdown());
+process.on("SIGINT", () => void shutdown());
